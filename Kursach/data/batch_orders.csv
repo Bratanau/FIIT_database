@@ -1,0 +1,5 @@
+external_reference,customer_email,address_label,items_json
+batch-demo-001,customer.00001@example.test,Home,"[{""product_id"":1,""quantity"":2}]"
+batch-invalid-email,not-an-email,Home,"[{""product_id"":1,""quantity"":1}]"
+batch-invalid-product,customer.00002@example.test,Home,"[{""product_id"":0,""quantity"":1}]"
+batch-missing-customer,unknown@example.test,Home,"[{""product_id"":1,""quantity"":1}]"
