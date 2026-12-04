@@ -1,5 +1,3 @@
--- Upgrade in place: add delivery and product logistics attributes without
--- dropping tables or rewriting existing customer/order/product identifiers.
 BEGIN;
 
 ALTER TABLE orders

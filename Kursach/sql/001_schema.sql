@@ -22,8 +22,6 @@ CREATE TABLE customers (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
 
--- Optional one-to-one customer data is kept separate from frequently accessed
--- customer fields. The profile key is also its foreign key.
 CREATE TABLE customer_profiles (
     customer_id BIGINT PRIMARY KEY REFERENCES customers(customer_id)
         ON UPDATE CASCADE ON DELETE CASCADE,
