@@ -1,11 +1,8 @@
 import os
-from contextlib import contextmanager
-from typing import Any, Iterator
 
 import psycopg
 from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
-from psycopg_pool import ConnectionPool
 
 
 def connection_string() -> str:
@@ -18,18 +15,5 @@ def connection_string() -> str:
     )
 
 
-def create_pool() -> ConnectionPool:
-    return ConnectionPool(
-        conninfo=connection_string(),
-        min_size=1,
-        max_size=int(os.getenv("DB_POOL_SIZE", "10")),
-        kwargs={"row_factory": dict_row},
-        open=False,
-    )
-
-
-@contextmanager
-def transaction(pool: ConnectionPool) -> Iterator[psycopg.Connection[Any]]:
-    with pool.connection() as connection:
-        with connection.transaction():
-            yield connection
+def connect():
+    return psycopg.connect(connection_string(), row_factory=dict_row)

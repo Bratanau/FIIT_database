@@ -2,45 +2,49 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class InputModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+def nonblank(value: str) -> str:
+    value = value.strip()
+    if not value:
+        raise ValueError("value cannot be blank")
+    return value
+
+
+def normalize_email(value: str) -> str:
+    value = value.strip().lower()
+    if "@" not in value or value.startswith("@") or value.endswith("@"):
+        raise ValueError("email must contain a valid local and domain part")
+    return value
+
+
+CustomerName = Annotated[str, Field(min_length=1, max_length=80), AfterValidator(nonblank)]
+CustomerEmail = Annotated[str, Field(min_length=3, max_length=254), AfterValidator(normalize_email)]
+CustomerPhone = Annotated[str, Field(min_length=3, max_length=32), AfterValidator(nonblank)]
+CustomerStatus = Literal["active", "blocked", "vip"]
+
+
 class CustomerCreate(InputModel):
-    first_name: Annotated[str, Field(min_length=1, max_length=80)]
-    last_name: Annotated[str, Field(min_length=1, max_length=80)]
-    email: Annotated[str, Field(min_length=3, max_length=254)]
-    phone: Annotated[str, Field(min_length=3, max_length=32)]
-    status: Literal["active", "blocked", "vip"] = "active"
+    first_name: CustomerName
+    last_name: CustomerName
+    email: CustomerEmail
+    phone: CustomerPhone
+    status: CustomerStatus = "active"
     birth_date: date | None = None
     marketing_consent: bool = False
 
-    @field_validator("first_name", "last_name", "phone")
-    @classmethod
-    def strip_required_text(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
-            raise ValueError("value cannot be blank")
-        return value
-
-    @field_validator("email")
-    @classmethod
-    def normalize_email(cls, value: str) -> str:
-        value = value.strip().lower()
-        if "@" not in value or value.startswith("@") or value.endswith("@"):
-            raise ValueError("email must contain a valid local and domain part")
-        return value
-
 
 class CustomerUpdate(InputModel):
-    first_name: Annotated[str, Field(min_length=1, max_length=80)] | None = None
-    last_name: Annotated[str, Field(min_length=1, max_length=80)] | None = None
-    email: Annotated[str, Field(min_length=3, max_length=254)] | None = None
-    phone: Annotated[str, Field(min_length=3, max_length=32)] | None = None
-    status: Literal["active", "blocked", "vip"] | None = None
+    first_name: CustomerName | None = None
+    last_name: CustomerName | None = None
+    email: CustomerEmail | None = None
+    phone: CustomerPhone | None = None
+    status: CustomerStatus | None = None
 
 
 class AddressCreate(InputModel):
@@ -127,15 +131,13 @@ class Pagination(BaseModel):
     offset: int = Field(default=0, ge=0)
 
 
-class OrderFilters(BaseModel):
+class OrderFilters(Pagination):
     status: Literal["created", "paid", "shipped", "delivered", "cancelled"] | None = None
     customer_id: int | None = Field(default=None, gt=0)
     from_date: datetime | None = None
     to_date: datetime | None = None
     sort_by: Literal["order_date", "total_amount", "status", "order_id"] = "order_date"
     sort_order: Literal["asc", "desc"] = "desc"
-    limit: int = Field(default=50, ge=1, le=200)
-    offset: int = Field(default=0, ge=0)
 
     @model_validator(mode="after")
     def validate_date_range(self) -> "OrderFilters":
