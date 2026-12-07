@@ -168,11 +168,23 @@ def test_order_workflow_reserves_and_restores_inventory(client: TestClient) -> N
             "customer_id": customer_id,
             "address_id": address_id,
             "external_reference": reference,
+            "delivery_instructions": "Позвонить перед доставкой",
             "items": [{"product_id": product_id, "quantity": 2}],
         },
     )
     assert order.status_code == 201, order.text
     payload = order.json()
+    assert payload["delivery_instructions"] == "Позвонить перед доставкой"
+    duplicate = client.post(
+        "/orders",
+        json={
+            "customer_id": customer_id,
+            "address_id": address_id,
+            "external_reference": reference,
+            "items": [{"product_id": product_id, "quantity": 1}],
+        },
+    )
+    assert duplicate.status_code == 409, duplicate.text
     expected_total = (Decimal(2) * Decimal(str(price)) * (1 - Decimal(str(discount)) / 100)).quantize(
         Decimal("0.01"), rounding=ROUND_HALF_UP
     )

@@ -4,32 +4,23 @@ import argparse
 import csv
 import itertools
 import json
-import os
 import re
 import sys
 from pathlib import Path
 from typing import Any
 
 import psycopg
-from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
+from app.database import connection_string
 
 
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
-def build_conninfo() -> str:
-    return make_conninfo(
-        host=os.getenv("DB_HOST", "localhost"),
-        port=os.getenv("DB_PORT", "5432"),
-        dbname=os.getenv("DB_NAME", "online_store"),
-        user=os.getenv("DB_USER", "online_store_app"),
-        password=os.getenv("DB_PASSWORD", ""),
-    )
-
-
 def validate_row(row: dict[str, str]) -> tuple[str, str, int, list[dict[str, int]]]:
+    if None in row or None in row.values():
+        raise ValueError("CSV row has a different number of fields than the header")
     reference = row.get("external_reference", "").strip()
     email = row.get("customer_email", "").strip().lower()
     label = row.get("address_label", "").strip()
@@ -71,7 +62,7 @@ def load_file(input_path: Path, rejects_path: Path, batch_size: int) -> tuple[in
     accepted = 0
     rejected = 0
     with (
-        psycopg.connect(build_conninfo(), row_factory=dict_row) as connection,
+        psycopg.connect(connection_string(), row_factory=dict_row) as connection,
         input_path.open("r", encoding="utf-8-sig", newline="") as source,
         rejects_path.open("w", encoding="utf-8", newline="") as reject_file,
     ):
@@ -127,7 +118,8 @@ def load_file(input_path: Path, rejects_path: Path, batch_size: int) -> tuple[in
                             else str(error)
                         )
                         rejects.writerow(
-                            {"line_number": line_number, "reason": reason, **(row or {})}
+                            {"line_number": line_number, "reason": reason,
+                             **{name: row.get(name) for name in reader.fieldnames}}
                         )
                     line_number += 1
         connection.commit()

@@ -279,15 +279,6 @@ BEGIN
             USING ERRCODE = '22023';
     END IF;
 
-    IF p_external_reference IS NOT NULL THEN
-        SELECT order_id INTO new_order_id
-        FROM orders
-        WHERE external_reference = p_external_reference;
-        IF FOUND THEN
-            RETURN new_order_id;
-        END IF;
-    END IF;
-
     SELECT COUNT(*), COUNT(DISTINCT item.product_id)
     INTO item_count, distinct_product_count
     FROM jsonb_to_recordset(p_items) AS item(product_id BIGINT, quantity INTEGER);

@@ -13,6 +13,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE
     ON categories, customers, customer_profiles, customer_addresses, products
     TO online_store_app;
 GRANT INSERT ON inventory TO online_store_app;
+GRANT UPDATE (delivery_instructions) ON orders TO online_store_app;
 GRANT SELECT
     ON inventory, orders, order_items, payments, shipments,
        v_order_details, v_customer_sales_summary, mv_monthly_sales,
