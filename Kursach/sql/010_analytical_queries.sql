@@ -135,32 +135,22 @@ GROUP BY c.category_id, c.category_name
 HAVING SUM(oi.line_total) > 10000
 ORDER BY revenue DESC;
 
--- 9. Customer cohort report: first completed purchase and later value.
-WITH completed AS (
-    SELECT o.customer_id, o.order_id, o.order_date, o.total_amount
-    FROM orders o
-    WHERE o.status IN ('paid', 'shipped', 'delivered')
-),
-customer_cohorts AS (
-    SELECT customer_id,
-           date_trunc('month', MIN(order_date))::DATE AS cohort_month,
-           COUNT(*) AS order_count,
-           SUM(total_amount)::NUMERIC(16, 2) AS lifetime_sales,
-           AVG(total_amount) AS average_order
-    FROM completed
-    GROUP BY customer_id
+-- 9. Customer revenue, rank and share of all completed sales.
+WITH customer_sales AS (
+    SELECT customer_id, first_name, last_name, completed_order_count, lifetime_sales
+    FROM v_customer_sales_summary
+    WHERE completed_order_count > 0
 ),
 ranked AS (
-    SELECT cc.*,
-           RANK() OVER (PARTITION BY cohort_month ORDER BY lifetime_sales DESC) AS cohort_rank,
-           SUM(lifetime_sales) OVER (PARTITION BY cohort_month) AS cohort_sales
-    FROM customer_cohorts cc
+    SELECT customer_sales.*,
+           RANK() OVER (ORDER BY lifetime_sales DESC) AS sales_rank,
+           SUM(lifetime_sales) OVER () AS total_sales
+    FROM customer_sales
 )
-SELECT r.*, c.first_name, c.last_name,
-       ROUND(100 * r.lifetime_sales / NULLIF(r.cohort_sales, 0), 2) AS cohort_share_percent
-FROM ranked r
-JOIN customers c USING (customer_id)
-ORDER BY cohort_month, cohort_rank, customer_id;
+SELECT ranked.*,
+       ROUND(100 * lifetime_sales / NULLIF(total_sales, 0), 2) AS sales_share_percent
+FROM ranked
+ORDER BY sales_rank, customer_id;
 
 -- 10. CTE stock risk analysis: compare on-hand stock to recent seven-day sales pace.
 WITH recent_sales AS (

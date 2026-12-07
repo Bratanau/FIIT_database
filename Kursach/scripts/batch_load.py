@@ -1,24 +1,20 @@
-"""Validated, resumable CSV ingestion using one savepoint per input row."""
-
 import argparse
 import csv
 import itertools
 import json
 import re
-import sys
 from pathlib import Path
 from typing import Any
 
 import psycopg
-from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
-from app.database import connection_string
+from app.database import connect
 
 
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
-def validate_row(row: dict[str, str]) -> tuple[str, str, int, list[dict[str, int]]]:
+def validate_row(row: dict[str, str]) -> tuple[str, str, str, list[dict[str, int]]]:
     if None in row or None in row.values():
         raise ValueError("CSV row has a different number of fields than the header")
     reference = row.get("external_reference", "").strip()
@@ -55,14 +51,14 @@ def validate_row(row: dict[str, str]) -> tuple[str, str, int, list[dict[str, int
             raise ValueError("duplicate product IDs must be combined")
         seen.add(product_id)
         clean_items.append({"product_id": product_id, "quantity": quantity})
-    return reference, email, len(label), clean_items
+    return reference, email, label, clean_items
 
 
 def load_file(input_path: Path, rejects_path: Path, batch_size: int) -> tuple[int, int]:
     accepted = 0
     rejected = 0
     with (
-        psycopg.connect(connection_string(), row_factory=dict_row) as connection,
+        connect() as connection,
         input_path.open("r", encoding="utf-8-sig", newline="") as source,
         rejects_path.open("w", encoding="utf-8", newline="") as reject_file,
     ):
@@ -78,36 +74,27 @@ def load_file(input_path: Path, rejects_path: Path, batch_size: int) -> tuple[in
             with connection.transaction():
                 for row in rows:
                     try:
-                        reference, email, _, items = validate_row(row)
+                        reference, email, label, items = validate_row(row)
                         with connection.transaction():
-                            customer = connection.execute(
-                                "SELECT customer_id FROM customers WHERE email = %s",
-                                (email,),
-                            ).fetchone()
-                            if customer is None:
-                                raise ValueError(f"customer {email} does not exist")
                             address = connection.execute(
                                 """
-                                SELECT address_id
-                                FROM customer_addresses
-                                WHERE customer_id = %s AND label = %s
-                                ORDER BY is_default DESC, address_id
+                                SELECT c.customer_id, a.address_id
+                                FROM customers c
+                                LEFT JOIN customer_addresses a
+                                  ON a.customer_id = c.customer_id AND a.label = %s
+                                WHERE c.email = %s
+                                ORDER BY a.is_default DESC, a.address_id
                                 LIMIT 1
                                 """,
-                                (customer["customer_id"], row["address_label"].strip()),
+                                (label, email),
                             ).fetchone()
                             if address is None:
-                                raise ValueError(
-                                    f"address {row['address_label']!r} does not exist for customer"
-                                )
+                                raise ValueError(f"customer {email} does not exist")
+                            if address["address_id"] is None:
+                                raise ValueError(f"address {label!r} does not exist for customer")
                             connection.execute(
-                                "SELECT place_order(%s, %s, %s, %s, clock_timestamp())",
-                                (
-                                    customer["customer_id"],
-                                    address["address_id"],
-                                    Jsonb(items),
-                                    reference,
-                                ),
+                                "SELECT place_order(%s, %s, %s, %s)",
+                                (address["customer_id"], address["address_id"], Jsonb(items), reference),
                             )
                         accepted += 1
                     except (ValueError, psycopg.Error) as error:
@@ -122,12 +109,11 @@ def load_file(input_path: Path, rejects_path: Path, batch_size: int) -> tuple[in
                              **{name: row.get(name) for name in reader.fieldnames}}
                         )
                     line_number += 1
-        connection.commit()
     return accepted, rejected
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description="Import CSV orders; write invalid rows to a separate file.")
     parser.add_argument("input", type=Path, help="CSV file with one order per row")
     parser.add_argument(
         "--rejects",
@@ -146,4 +132,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

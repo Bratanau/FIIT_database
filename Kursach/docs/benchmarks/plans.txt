@@ -1,164 +1,227 @@
+Timing is on.
 DROP INDEX
+Time: 15.833 ms
 DROP INDEX
+Time: 0.800 ms
 DROP INDEX
+Time: 2.847 ms
+DROP INDEX
+Time: 2.282 ms
 ANALYZE
+Time: 109.761 ms
               measurement
 ----------------------------------------
  BEFORE: monthly sales for a date range
 (1 row)
 
+Time: 0.398 ms
                                                                                           QUERY PLAN
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Sort  (cost=3055.81..3060.31 rows=1800 width=52) (actual time=35.874..35.877 rows=12.00 loops=1)
+ Sort  (cost=3053.90..3058.40 rows=1800 width=52) (actual time=18.686..18.689 rows=12 loops=1)
    Output: (((date_trunc('month'::text, (order_date)::timestamp with time zone)))::date), (count(*)), (sum(gross_amount)), (date_trunc('month'::text, (order_date)::timestamp with time zone))
    Sort Key: (((date_trunc('month'::text, (order_facts.order_date)::timestamp with time zone)))::date)
    Sort Method: quicksort  Memory: 25kB
-   Buffers: shared hit=934
-   ->  HashAggregate  (cost=2913.49..2958.49 rows=1800 width=52) (actual time=35.826..35.845 rows=12.00 loops=1)
+   Buffers: shared hit=933
+   ->  HashAggregate  (cost=2911.57..2956.57 rows=1800 width=52) (actual time=18.647..18.674 rows=12 loops=1)
          Output: ((date_trunc('month'::text, (order_date)::timestamp with time zone)))::date, count(*), sum(gross_amount), (date_trunc('month'::text, (order_date)::timestamp with time zone))
          Group Key: date_trunc('month'::text, (order_facts.order_date)::timestamp with time zone)
-         Batches: 1  Memory Usage: 65kB
-         Buffers: shared hit=934
-         ->  Seq Scan on benchmark.order_facts  (cost=0.00..2775.80 rows=18359 width=18) (actual time=0.071..27.912 rows=18218.00 loops=1)
+         Batches: 1  Memory Usage: 73kB
+         Buffers: shared hit=933
+         ->  Seq Scan on benchmark.order_facts  (cost=0.00..2774.43 rows=18286 width=18) (actual time=0.035..14.853 rows=18218 loops=1)
                Output: date_trunc('month'::text, (order_date)::timestamp with time zone), order_date, gross_amount
                Filter: ((order_facts.order_date >= '2025-01-01'::date) AND (order_facts.order_date < '2026-01-01'::date) AND ((order_facts.status)::text <> 'cancelled'::text))
                Rows Removed by Filter: 81782
-               Buffers: shared hit=934
+               Buffers: shared hit=933
  Planning:
-   Buffers: shared hit=69
- Planning Time: 0.586 ms
- Execution Time: 35.989 ms
+   Buffers: shared hit=50
+ Planning Time: 0.312 ms
+ Execution Time: 18.749 ms
 (19 rows)
 
+Time: 21.123 ms
            measurement
 ---------------------------------
  BEFORE: customer history lookup
 (1 row)
 
-                                                             QUERY PLAN
--------------------------------------------------------------------------------------------------------------------------------------
- Limit  (cost=2434.83..2434.91 rows=33 width=24) (actual time=16.141..16.149 rows=28.00 loops=1)
+Time: 0.372 ms
+                                                           QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=2433.83..2433.91 rows=33 width=24) (actual time=9.722..9.729 rows=28 loops=1)
    Output: benchmark_order_id, order_date, status, gross_amount
-   Buffers: shared hit=934
-   ->  Sort  (cost=2434.83..2434.91 rows=33 width=24) (actual time=16.136..16.139 rows=28.00 loops=1)
+   Buffers: shared hit=933
+   ->  Sort  (cost=2433.83..2433.91 rows=33 width=24) (actual time=9.719..9.723 rows=28 loops=1)
          Output: benchmark_order_id, order_date, status, gross_amount
          Sort Key: order_facts.order_date DESC
          Sort Method: quicksort  Memory: 26kB
-         Buffers: shared hit=934
-         ->  Seq Scan on benchmark.order_facts  (cost=0.00..2434.00 rows=33 width=24) (actual time=5.484..16.112 rows=28.00 loops=1)
+         Buffers: shared hit=933
+         ->  Seq Scan on benchmark.order_facts  (cost=0.00..2433.00 rows=33 width=24) (actual time=3.238..9.703 rows=28 loops=1)
                Output: benchmark_order_id, order_date, status, gross_amount
                Filter: ((order_facts.order_date >= '2025-01-01'::date) AND (order_facts.customer_id = 417))
                Rows Removed by Filter: 99972
-               Buffers: shared hit=934
+               Buffers: shared hit=933
  Planning:
-   Buffers: shared hit=18
- Planning Time: 0.300 ms
- Execution Time: 16.193 ms
+   Buffers: shared hit=16
+ Planning Time: 0.230 ms
+ Execution Time: 9.759 ms
 (17 rows)
 
+Time: 10.725 ms
             measurement
 -----------------------------------
  BEFORE: category/status dashboard
 (1 row)
 
-                                                             QUERY PLAN
--------------------------------------------------------------------------------------------------------------------------------------
- HashAggregate  (cost=3209.73..3209.88 rows=3 width=56) (actual time=89.531..89.538 rows=9.00 loops=1)
+Time: 0.433 ms
+                                                            QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------
+ HashAggregate  (cost=3207.83..3207.98 rows=3 width=56) (actual time=55.811..55.817 rows=9 loops=1)
    Output: category_id, count(*), sum(gross_amount), sum(item_count)
    Group Key: order_facts.category_id
    Filter: (sum(order_facts.gross_amount) > '1000000'::numeric)
-   Batches: 1  Memory Usage: 32kB
-   Buffers: shared hit=934
-   ->  Seq Scan on benchmark.order_facts  (cost=0.00..2309.00 rows=90073 width=16) (actual time=0.069..40.613 rows=90000.00 loops=1)
+   Batches: 1  Memory Usage: 24kB
+   Buffers: shared hit=933
+   ->  Seq Scan on benchmark.order_facts  (cost=0.00..2308.00 rows=89983 width=16) (actual time=0.030..25.958 rows=90000 loops=1)
          Output: benchmark_order_id, customer_id, category_id, order_date, status, gross_amount, item_count
          Filter: ((order_facts.status)::text = ANY ('{paid,shipped,delivered}'::text[]))
          Rows Removed by Filter: 10000
-         Buffers: shared hit=934
+         Buffers: shared hit=933
  Planning:
-   Buffers: shared hit=67
- Planning Time: 0.442 ms
- Execution Time: 89.595 ms
+   Buffers: shared hit=63
+ Planning Time: 0.789 ms
+ Execution Time: 55.866 ms
 (15 rows)
 
+Time: 57.942 ms
 CREATE INDEX
+Time: 74.061 ms
 CREATE INDEX
-CREATE INDEX
+Time: 68.090 ms
 ANALYZE
+Time: 95.835 ms
               measurement
 ---------------------------------------
  AFTER: monthly sales for a date range
 (1 row)
 
+Time: 0.293 ms
                                                                                           QUERY PLAN
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Sort  (cost=2368.69..2373.19 rows=1800 width=52) (actual time=25.078..25.080 rows=12.00 loops=1)
+ Sort  (cost=1928.07..1932.57 rows=1800 width=52) (actual time=16.319..16.322 rows=12 loops=1)
    Output: (((date_trunc('month'::text, (order_date)::timestamp with time zone)))::date), (count(*)), (sum(gross_amount)), (date_trunc('month'::text, (order_date)::timestamp with time zone))
    Sort Key: (((date_trunc('month'::text, (order_facts.order_date)::timestamp with time zone)))::date)
    Sort Method: quicksort  Memory: 25kB
-   Buffers: shared hit=819 read=130
-   ->  HashAggregate  (cost=2226.37..2271.37 rows=1800 width=52) (actual time=25.049..25.062 rows=12.00 loops=1)
+   Buffers: shared hit=816 read=19
+   ->  HashAggregate  (cost=1785.75..1830.75 rows=1800 width=52) (actual time=16.298..16.309 rows=12 loops=1)
          Output: ((date_trunc('month'::text, (order_date)::timestamp with time zone)))::date, count(*), sum(gross_amount), (date_trunc('month'::text, (order_date)::timestamp with time zone))
          Group Key: date_trunc('month'::text, (order_facts.order_date)::timestamp with time zone)
-         Batches: 1  Memory Usage: 65kB
-         Buffers: shared hit=819 read=130
-         ->  Bitmap Heap Scan on benchmark.order_facts  (cost=714.15..2090.71 rows=18088 width=18) (actual time=3.088..18.138 rows=18218.00 loops=1)
+         Batches: 1  Memory Usage: 73kB
+         Buffers: shared hit=816 read=19
+         ->  Bitmap Heap Scan on benchmark.order_facts  (cost=277.00..1650.51 rows=18032 width=18) (actual time=1.314..12.024 rows=18218 loops=1)
                Output: date_trunc('month'::text, (order_date)::timestamp with time zone), order_date, gross_amount
                Recheck Cond: ((order_facts.order_date >= '2025-01-01'::date) AND (order_facts.order_date < '2026-01-01'::date))
                Filter: ((order_facts.status)::text <> 'cancelled'::text)
                Rows Removed by Filter: 2055
-               Heap Blocks: exact=819
-               Buffers: shared hit=819 read=130
-               ->  Bitmap Index Scan on benchmark_facts_date_customer_idx  (cost=0.00..709.63 rows=20121 width=0) (actual time=2.943..2.943 rows=20273.00 loops=1)
+               Heap Blocks: exact=816
+               Buffers: shared hit=816 read=19
+               ->  Bitmap Index Scan on benchmark_facts_date_idx  (cost=0.00..272.49 rows=20020 width=0) (actual time=1.173..1.174 rows=20273 loops=1)
                      Index Cond: ((order_facts.order_date >= '2025-01-01'::date) AND (order_facts.order_date < '2026-01-01'::date))
-                     Index Searches: 1
-                     Buffers: shared read=130
+                     Buffers: shared read=19
  Planning:
-   Buffers: shared hit=43 read=3
- Planning Time: 0.807 ms
- Execution Time: 25.428 ms
-(25 rows)
+   Buffers: shared hit=16 read=2
+ Planning Time: 0.384 ms
+ Execution Time: 16.395 ms
+(24 rows)
 
+Time: 17.515 ms
           measurement
 --------------------------------
  AFTER: customer history lookup
 (1 row)
 
-                                                                              QUERY PLAN
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Limit  (cost=0.42..65.08 rows=33 width=24) (actual time=0.211..0.233 rows=28.00 loops=1)
+Time: 0.296 ms
+                                                                            QUERY PLAN
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..63.25 rows=32 width=24) (actual time=0.055..0.070 rows=28 loops=1)
    Output: benchmark_order_id, order_date, status, gross_amount
-   Buffers: shared hit=5 read=3
-   ->  Index Scan using benchmark_facts_customer_date_idx on benchmark.order_facts  (cost=0.42..65.08 rows=33 width=24) (actual time=0.209..0.228 rows=28.00 loops=1)
+   Buffers: shared hit=5 read=2
+   ->  Index Scan using benchmark_facts_customer_date_idx on benchmark.order_facts  (cost=0.29..63.25 rows=32 width=24) (actual time=0.053..0.064 rows=28 loops=1)
          Output: benchmark_order_id, order_date, status, gross_amount
          Index Cond: ((order_facts.customer_id = 417) AND (order_facts.order_date >= '2025-01-01'::date))
-         Index Searches: 1
-         Buffers: shared hit=5 read=3
+         Buffers: shared hit=5 read=2
  Planning:
    Buffers: shared hit=3
- Planning Time: 0.328 ms
- Execution Time: 0.263 ms
-(12 rows)
+ Planning Time: 0.217 ms
+ Execution Time: 0.091 ms
+(11 rows)
 
+Time: 0.776 ms
            measurement
 ----------------------------------
  AFTER: category/status dashboard
 (1 row)
 
-                                                             QUERY PLAN
--------------------------------------------------------------------------------------------------------------------------------------
- HashAggregate  (cost=3208.00..3208.15 rows=3 width=56) (actual time=57.757..57.764 rows=9.00 loops=1)
+Time: 0.514 ms
+                                                            QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------
+ HashAggregate  (cost=3208.70..3208.85 rows=3 width=56) (actual time=42.969..42.974 rows=9 loops=1)
    Output: category_id, count(*), sum(gross_amount), sum(item_count)
    Group Key: order_facts.category_id
    Filter: (sum(order_facts.gross_amount) > '1000000'::numeric)
-   Batches: 1  Memory Usage: 32kB
-   Buffers: shared hit=934
-   ->  Seq Scan on benchmark.order_facts  (cost=0.00..2309.00 rows=89900 width=16) (actual time=0.042..25.650 rows=90000.00 loops=1)
+   Batches: 1  Memory Usage: 24kB
+   Buffers: shared hit=933
+   ->  Seq Scan on benchmark.order_facts  (cost=0.00..2308.00 rows=90070 width=16) (actual time=0.030..19.927 rows=90000 loops=1)
          Output: benchmark_order_id, customer_id, category_id, order_date, status, gross_amount, item_count
          Filter: ((order_facts.status)::text = ANY ('{paid,shipped,delivered}'::text[]))
          Rows Removed by Filter: 10000
-         Buffers: shared hit=934
+         Buffers: shared hit=933
  Planning:
-   Buffers: shared hit=5
- Planning Time: 0.296 ms
- Execution Time: 57.817 ms
+   Buffers: shared hit=6
+ Planning Time: 0.184 ms
+ Execution Time: 43.021 ms
 (15 rows)
+
+Time: 43.909 ms
+
+Customer revenue share report (operational dataset)
+                                                                            QUERY PLAN
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=311.17..312.17 rows=400 width=125) (actual time=6.193..6.229 rows=725 loops=1)
+   Sort Key: ranked.sales_rank, ranked.customer_id
+   Sort Method: quicksort  Memory: 94kB
+   Buffers: shared hit=183
+   ->  Subquery Scan on ranked  (cost=277.88..293.88 rows=400 width=125) (actual time=5.402..5.882 rows=725 loops=1)
+         Buffers: shared hit=180
+         ->  WindowAgg  (cost=277.88..289.88 rows=400 width=93) (actual time=5.398..5.557 rows=725 loops=1)
+               Buffers: shared hit=180
+               ->  WindowAgg  (cost=277.88..284.88 rows=400 width=61) (actual time=4.702..5.120 rows=725 loops=1)
+                     Buffers: shared hit=180
+                     ->  Sort  (cost=277.88..278.88 rows=400 width=53) (actual time=4.696..4.736 rows=725 loops=1)
+                           Sort Key: v_customer_sales_summary.lifetime_sales DESC
+                           Sort Method: quicksort  Memory: 77kB
+                           Buffers: shared hit=180
+                           ->  Subquery Scan on v_customer_sales_summary  (cost=237.60..260.60 rows=400 width=53) (actual time=3.949..4.416 rows=725 loops=1)
+                                 Buffers: shared hit=177
+                                 ->  HashAggregate  (cost=237.60..256.60 rows=400 width=121) (actual time=3.948..4.353 rows=725 loops=1)
+                                       Group Key: c.customer_id
+                                       Filter: (count(o.order_id) > 0)
+                                       Batches: 1  Memory Usage: 833kB
+                                       Rows Removed by Filter: 475
+                                       Buffers: shared hit=177
+                                       ->  Hash Right Join  (cost=46.00..228.60 rows=1200 width=70) (actual time=0.464..2.862 rows=1462 loops=1)
+                                             Hash Cond: (o.customer_id = c.customer_id)
+                                             Buffers: shared hit=177
+                                             ->  Seq Scan on orders o  (cost=0.00..180.00 rows=985 width=23) (actual time=0.007..1.999 rows=987 loops=1)
+                                                   Filter: ((status)::text = ANY ('{paid,shipped,delivered}'::text[]))
+                                                   Rows Removed by Filter: 618
+                                                   Buffers: shared hit=158
+                                             ->  Hash  (cost=31.00..31.00 rows=1200 width=55) (actual time=0.442..0.443 rows=1200 loops=1)
+                                                   Buckets: 2048  Batches: 1  Memory Usage: 119kB
+                                                   Buffers: shared hit=19
+                                                   ->  Seq Scan on customers c  (cost=0.00..31.00 rows=1200 width=55) (actual time=0.009..0.195 rows=1200 loops=1)
+                                                         Buffers: shared hit=19
+ Planning:
+   Buffers: shared hit=355
+ Planning Time: 1.809 ms
+ Execution Time: 6.571 ms
+(38 rows)
