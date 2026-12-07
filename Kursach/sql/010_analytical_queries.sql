@@ -1,4 +1,3 @@
--- 1. Order-level operational detail, including customers with no orders.
 SELECT
     c.customer_id,
     c.first_name,
@@ -16,7 +15,6 @@ GROUP BY c.customer_id, c.first_name, c.last_name,
          o.order_id, o.order_date, o.status, o.total_amount
 ORDER BY c.customer_id, o.order_date DESC NULLS LAST;
 
--- 2. Replenishment queue with supplier-like product/category context.
 SELECT
     p.product_id,
     p.sku,
@@ -36,7 +34,6 @@ GROUP BY p.product_id, p.sku, p.product_name, c.category_name,
 HAVING i.available_quantity <= i.reorder_point
 ORDER BY units_to_reorder DESC, p.product_id;
 
--- 3. Monthly completed-sales report with previous-month and running totals.
 WITH monthly AS (
     SELECT date_trunc('month', o.order_date)::DATE AS sales_month,
            COUNT(DISTINCT o.order_id) AS order_count,
@@ -61,7 +58,6 @@ SELECT *,
 FROM trends
 ORDER BY sales_month;
 
--- 4. Product ranking by revenue in each category, with deterministic tie breaking.
 WITH revenue AS (
     SELECT p.product_id, p.sku, p.product_name, p.category_id,
            COALESCE(SUM(oi.line_total) FILTER (
@@ -81,7 +77,6 @@ FROM revenue r
 JOIN categories c USING (category_id)
 ORDER BY c.category_name, category_rank, deterministic_row;
 
--- 5. High-value buyers: aggregate and filter groups with HAVING.
 SELECT c.customer_id, c.first_name, c.last_name,
        COUNT(o.order_id) AS completed_orders,
        SUM(o.total_amount)::NUMERIC(16, 2) AS order_value,
@@ -94,7 +89,6 @@ GROUP BY c.customer_id, c.first_name, c.last_name
 HAVING SUM(o.total_amount) >= 50000
 ORDER BY order_value DESC;
 
--- 6. Customers with no completed purchase (NOT EXISTS).
 SELECT c.customer_id, c.first_name, c.last_name, c.email, c.registered_at
 FROM customers c
 WHERE c.status <> 'blocked'
@@ -106,7 +100,6 @@ WHERE c.status <> 'blocked'
   )
 ORDER BY c.registered_at, c.customer_id;
 
--- 7. Active products which have appeared in at least one completed order.
 SELECT p.product_id, p.sku, p.product_name, p.price
 FROM products p
 WHERE p.is_active
@@ -119,7 +112,6 @@ WHERE p.is_active
   )
 ORDER BY p.product_name;
 
--- 8. Category-level sales: multiple joins, aggregate metrics and HAVING.
 SELECT c.category_id, c.category_name,
        COUNT(DISTINCT o.order_id) AS order_count,
        COUNT(DISTINCT p.product_id) AS products_sold,
@@ -135,34 +127,22 @@ GROUP BY c.category_id, c.category_name
 HAVING SUM(oi.line_total) > 10000
 ORDER BY revenue DESC;
 
--- 9. Customer cohort report: first completed purchase and later value.
-WITH completed AS (
-    SELECT o.customer_id, o.order_id, o.order_date, o.total_amount
-    FROM orders o
-    WHERE o.status IN ('paid', 'shipped', 'delivered')
-),
-customer_cohorts AS (
-    SELECT customer_id,
-           date_trunc('month', MIN(order_date))::DATE AS cohort_month,
-           COUNT(*) AS order_count,
-           SUM(total_amount)::NUMERIC(16, 2) AS lifetime_sales,
-           AVG(total_amount) AS average_order
-    FROM completed
-    GROUP BY customer_id
+WITH customer_sales AS (
+    SELECT customer_id, first_name, last_name, completed_order_count, lifetime_sales
+    FROM v_customer_sales_summary
+    WHERE completed_order_count > 0
 ),
 ranked AS (
-    SELECT cc.*,
-           RANK() OVER (PARTITION BY cohort_month ORDER BY lifetime_sales DESC) AS cohort_rank,
-           SUM(lifetime_sales) OVER (PARTITION BY cohort_month) AS cohort_sales
-    FROM customer_cohorts cc
+    SELECT customer_sales.*,
+           RANK() OVER (ORDER BY lifetime_sales DESC) AS sales_rank,
+           SUM(lifetime_sales) OVER () AS total_sales
+    FROM customer_sales
 )
-SELECT r.*, c.first_name, c.last_name,
-       ROUND(100 * r.lifetime_sales / NULLIF(r.cohort_sales, 0), 2) AS cohort_share_percent
-FROM ranked r
-JOIN customers c USING (customer_id)
-ORDER BY cohort_month, cohort_rank, customer_id;
+SELECT ranked.*,
+       ROUND(100 * lifetime_sales / NULLIF(total_sales, 0), 2) AS sales_share_percent
+FROM ranked
+ORDER BY sales_rank, customer_id;
 
--- 10. CTE stock risk analysis: compare on-hand stock to recent seven-day sales pace.
 WITH recent_sales AS (
     SELECT oi.product_id, SUM(oi.quantity) AS units_last_7_days
     FROM order_items oi

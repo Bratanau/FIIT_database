@@ -1,4 +1,3 @@
--- Run once as the database owner before opening two independent psql sessions.
 BEGIN;
 SELECT cancel_order(order_id)
 FROM orders

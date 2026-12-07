@@ -1,5 +1,3 @@
--- Start session A first. It reserves the only unit and holds the row lock for
--- five seconds so session B can observe the contention.
 BEGIN;
 SELECT place_order(
     (SELECT customer_id FROM customers WHERE email = 'customer.00001@example.test'),

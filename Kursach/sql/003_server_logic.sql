@@ -1,3 +1,5 @@
+BEGIN;
+
 CREATE OR REPLACE FUNCTION set_updated_at()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -8,15 +10,15 @@ BEGIN
 END;
 $$;
 
-CREATE TRIGGER customers_set_updated_at
+CREATE OR REPLACE TRIGGER customers_set_updated_at
 BEFORE UPDATE ON customers
 FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
-CREATE TRIGGER products_set_updated_at
+CREATE OR REPLACE TRIGGER products_set_updated_at
 BEFORE UPDATE ON products
 FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
-CREATE TRIGGER orders_set_updated_at
+CREATE OR REPLACE TRIGGER orders_set_updated_at
 BEFORE UPDATE ON orders
 FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
@@ -61,15 +63,15 @@ BEGIN
 END;
 $$;
 
-CREATE TRIGGER customers_audit
+CREATE OR REPLACE TRIGGER customers_audit
 AFTER INSERT OR UPDATE OR DELETE ON customers
 FOR EACH ROW EXECUTE FUNCTION audit_row_change('customer_id');
 
-CREATE TRIGGER orders_audit
+CREATE OR REPLACE TRIGGER orders_audit
 AFTER INSERT OR UPDATE OR DELETE ON orders
 FOR EACH ROW EXECUTE FUNCTION audit_row_change('order_id');
 
-CREATE TRIGGER products_audit
+CREATE OR REPLACE TRIGGER products_audit
 AFTER INSERT OR UPDATE OR DELETE ON products
 FOR EACH ROW EXECUTE FUNCTION audit_row_change('product_id');
 
@@ -126,7 +128,7 @@ BEGIN
 END;
 $$;
 
-CREATE TRIGGER orders_status_transition
+CREATE OR REPLACE TRIGGER orders_status_transition
 BEFORE UPDATE OF status ON orders
 FOR EACH ROW EXECUTE FUNCTION validate_order_status_transition();
 
@@ -135,7 +137,6 @@ RETURNS TRIGGER
 LANGUAGE plpgsql
 AS $$
 DECLARE
-    changed_rows INTEGER;
     current_price NUMERIC(12, 2);
     current_discount NUMERIC(5, 2);
 BEGIN
@@ -157,8 +158,7 @@ BEGIN
     WHERE product_id = NEW.product_id
       AND available_quantity >= NEW.quantity;
 
-    GET DIAGNOSTICS changed_rows = ROW_COUNT;
-    IF changed_rows <> 1 THEN
+    IF NOT FOUND THEN
         RAISE EXCEPTION 'Insufficient inventory for product % (requested %)',
             NEW.product_id, NEW.quantity
             USING ERRCODE = '23514',
@@ -171,7 +171,7 @@ BEGIN
 END;
 $$;
 
-CREATE TRIGGER order_items_reserve_stock
+CREATE OR REPLACE TRIGGER order_items_reserve_stock
 BEFORE INSERT ON order_items
 FOR EACH ROW EXECUTE FUNCTION reserve_stock_for_order_item();
 
@@ -186,11 +186,11 @@ BEGIN
 END;
 $$;
 
-CREATE TRIGGER order_items_immutable
+CREATE OR REPLACE TRIGGER order_items_immutable
 BEFORE UPDATE OR DELETE ON order_items
 FOR EACH ROW EXECUTE FUNCTION prevent_order_item_rewrite();
 
-CREATE OR REPLACE FUNCTION log_order_reservation()
+CREATE OR REPLACE FUNCTION finish_order_item()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 AS $$
@@ -205,49 +205,24 @@ BEGIN
         -NEW.quantity,
         jsonb_build_object('unit_price', NEW.unit_price, 'quantity', NEW.quantity)
     );
-    RETURN NEW;
-END;
-$$;
-
-CREATE TRIGGER order_items_log_reservation
-AFTER INSERT ON order_items
-FOR EACH ROW EXECUTE FUNCTION log_order_reservation();
-
-CREATE OR REPLACE FUNCTION recalculate_order_total()
-RETURNS TRIGGER
-LANGUAGE plpgsql
-AS $$
-DECLARE
-    target_order_id BIGINT;
-BEGIN
-    target_order_id := CASE WHEN TG_OP = 'DELETE' THEN OLD.order_id ELSE NEW.order_id END;
-
     UPDATE orders
-    SET total_amount = COALESCE(
-        (SELECT SUM(line_total) FROM order_items WHERE order_id = target_order_id),
-        0
-    )
-    WHERE order_id = target_order_id;
+    SET total_amount = total_amount + NEW.line_total
+    WHERE order_id = NEW.order_id;
 
-    IF TG_OP = 'UPDATE' AND NEW.order_id <> OLD.order_id THEN
-        UPDATE orders
-        SET total_amount = COALESCE(
-            (SELECT SUM(line_total) FROM order_items WHERE order_id = OLD.order_id),
-            0
-        )
-        WHERE order_id = OLD.order_id;
-    END IF;
-
-    IF TG_OP = 'DELETE' THEN
-        RETURN OLD;
-    END IF;
-    RETURN NEW;
+    RETURN NULL;
 END;
 $$;
 
-CREATE TRIGGER order_items_recalculate_total
-AFTER INSERT OR UPDATE OR DELETE ON order_items
-FOR EACH ROW EXECUTE FUNCTION recalculate_order_total();
+DROP TRIGGER IF EXISTS order_items_log_reservation ON order_items;
+DROP TRIGGER IF EXISTS order_items_recalculate_total ON order_items;
+DROP FUNCTION IF EXISTS log_order_reservation();
+DROP FUNCTION IF EXISTS recalculate_order_total();
+
+CREATE OR REPLACE TRIGGER order_items_finish_insert
+AFTER INSERT ON order_items
+FOR EACH ROW EXECUTE FUNCTION finish_order_item();
+
+REVOKE EXECUTE ON FUNCTION finish_order_item() FROM PUBLIC;
 
 CREATE OR REPLACE FUNCTION place_order(
     p_customer_id BIGINT,
@@ -263,46 +238,24 @@ SET search_path = public, pg_temp
 AS $$
 DECLARE
     new_order_id BIGINT;
-    line RECORD;
     order_address TEXT;
-    item_count INTEGER;
-    distinct_product_count INTEGER;
+    distinct_products INTEGER;
+    valid_items BOOLEAN;
 BEGIN
-    IF p_items IS NULL OR jsonb_typeof(p_items) <> 'array'
-       OR jsonb_array_length(p_items) = 0 THEN
-        RAISE EXCEPTION 'Order must contain at least one item'
-            USING ERRCODE = '22023';
+    IF p_items IS NULL OR jsonb_typeof(p_items) <> 'array' THEN
+        RAISE EXCEPTION 'Order items must be an array' USING ERRCODE = '22023';
+    END IF;
+    IF jsonb_array_length(p_items) NOT BETWEEN 1 AND 100 THEN
+        RAISE EXCEPTION 'Order must contain 1 to 100 items' USING ERRCODE = '22023';
     END IF;
 
-    IF jsonb_array_length(p_items) > 100 THEN
-        RAISE EXCEPTION 'An order cannot contain more than 100 distinct products'
-            USING ERRCODE = '22023';
-    END IF;
-
-    IF p_external_reference IS NOT NULL THEN
-        SELECT order_id INTO new_order_id
-        FROM orders
-        WHERE external_reference = p_external_reference;
-        IF FOUND THEN
-            RETURN new_order_id;
-        END IF;
-    END IF;
-
-    SELECT COUNT(*), COUNT(DISTINCT item.product_id)
-    INTO item_count, distinct_product_count
+    SELECT COUNT(DISTINCT product_id),
+           BOOL_AND(product_id IS NOT NULL AND quantity IS NOT NULL AND quantity > 0)
+    INTO distinct_products, valid_items
     FROM jsonb_to_recordset(p_items) AS item(product_id BIGINT, quantity INTEGER);
 
-    IF item_count <> distinct_product_count THEN
-        RAISE EXCEPTION 'Duplicate product IDs in one order are not allowed'
-            USING ERRCODE = '22023';
-    END IF;
-
-    IF EXISTS (
-        SELECT 1
-        FROM jsonb_to_recordset(p_items) AS item(product_id BIGINT, quantity INTEGER)
-        WHERE item.product_id IS NULL OR item.quantity IS NULL OR item.quantity <= 0
-    ) THEN
-        RAISE EXCEPTION 'Every order item must have a product_id and positive quantity'
+    IF NOT valid_items OR distinct_products <> jsonb_array_length(p_items) THEN
+        RAISE EXCEPTION 'Use distinct product IDs and positive quantities'
             USING ERRCODE = '22023';
     END IF;
 
@@ -324,37 +277,6 @@ BEGIN
             USING ERRCODE = '23503';
     END IF;
 
-    -- Lock inventory in ascending product order to avoid order-vs-order deadlocks.
-    FOR line IN
-        SELECT item.product_id, item.quantity, i.available_quantity, p.is_active
-        FROM jsonb_to_recordset(p_items) AS item(product_id BIGINT, quantity INTEGER)
-        JOIN products AS p ON p.product_id = item.product_id
-        JOIN inventory AS i ON i.product_id = item.product_id
-        ORDER BY item.product_id
-        FOR UPDATE OF i
-    LOOP
-        IF NOT line.is_active THEN
-            RAISE EXCEPTION 'Product % is inactive', line.product_id
-                USING ERRCODE = '23514';
-        END IF;
-        IF line.available_quantity < line.quantity THEN
-            RAISE EXCEPTION 'Insufficient inventory for product % (available %, requested %)',
-                line.product_id, line.available_quantity, line.quantity
-                USING ERRCODE = '23514',
-                      CONSTRAINT = 'inventory_sufficient_for_order_chk';
-        END IF;
-    END LOOP;
-
-    IF (
-        SELECT COUNT(*)
-        FROM jsonb_to_recordset(p_items) AS item(product_id BIGINT, quantity INTEGER)
-        JOIN products AS p ON p.product_id = item.product_id AND p.is_active
-        JOIN inventory AS i ON i.product_id = item.product_id
-    ) <> item_count THEN
-        RAISE EXCEPTION 'One or more products are unavailable for sale'
-            USING ERRCODE = '23503';
-    END IF;
-
     INSERT INTO orders (
         external_reference, customer_id, address_id, order_date, shipping_address
     )
@@ -363,59 +285,13 @@ BEGIN
     )
     RETURNING order_id INTO new_order_id;
 
-    FOR line IN
-        SELECT item.product_id, item.quantity
-        FROM jsonb_to_recordset(p_items) AS item(product_id BIGINT, quantity INTEGER)
-        ORDER BY item.product_id
-    LOOP
-        INSERT INTO order_items (order_id, product_id, quantity, unit_price)
-        SELECT new_order_id, p.product_id, line.quantity, p.price
-        FROM products AS p
-        WHERE p.product_id = line.product_id;
-    END LOOP;
+    -- The reservation trigger locks inventory in product ID order.
+    INSERT INTO order_items (order_id, product_id, quantity)
+    SELECT new_order_id, item.product_id, item.quantity
+    FROM jsonb_to_recordset(p_items) AS item(product_id BIGINT, quantity INTEGER)
+    ORDER BY item.product_id;
 
     RETURN new_order_id;
-END;
-$$;
-
-CREATE OR REPLACE FUNCTION pay_order(
-    p_order_id BIGINT,
-    p_provider VARCHAR,
-    p_provider_reference VARCHAR
-)
-RETURNS BIGINT
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public, pg_temp
-AS $$
-DECLARE
-    order_row orders%ROWTYPE;
-    new_payment_id BIGINT;
-BEGIN
-    SELECT * INTO order_row
-    FROM orders
-    WHERE order_id = p_order_id
-    FOR UPDATE;
-
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'Order % not found', p_order_id USING ERRCODE = 'P0002';
-    END IF;
-
-    IF order_row.status <> 'created' OR order_row.total_amount <= 0 THEN
-        RAISE EXCEPTION 'Only a non-empty created order can be paid'
-            USING ERRCODE = '23514';
-    END IF;
-
-    INSERT INTO payments (
-        order_id, provider, provider_reference, amount, status
-    )
-    VALUES (
-        p_order_id, p_provider, p_provider_reference, order_row.total_amount, 'captured'
-    )
-    RETURNING payment_id INTO new_payment_id;
-
-    UPDATE orders SET status = 'paid' WHERE order_id = p_order_id;
-    RETURN new_payment_id;
 END;
 $$;
 
@@ -554,3 +430,5 @@ AS $$
     WHERE customer_id = p_customer_id
       AND status IN ('paid', 'shipped', 'delivered')
 $$;
+
+COMMIT;

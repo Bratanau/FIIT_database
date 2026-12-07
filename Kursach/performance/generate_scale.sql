@@ -1,5 +1,3 @@
--- Dedicated performance fixture; does not modify production orders, stock or
--- sales history. Usage: psql -v rows=100000 -f generate_scale.sql.
 \if :{?rows}
 \else
 \set rows 100000
