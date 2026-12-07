@@ -209,6 +209,46 @@ def test_order_workflow_reserves_and_restores_inventory(client: TestClient) -> N
     assert client.delete(f"/orders/{payload['order_id']}").status_code == 409
 
 
+def test_fully_discounted_order_can_be_paid(client: TestClient) -> None:
+    customer_id, address_id = find_customer_and_address("customer.00001@example.test")
+    category_id = client.get("/categories").json()[0]["category_id"]
+    reference = "test-free-" + uuid.uuid4().hex
+    product = client.post(
+        "/products",
+        json={
+            "sku": reference.upper(),
+            "product_name": "Fully discounted test product",
+            "category_id": category_id,
+            "price": "100.00",
+            "discount_percent": "100",
+            "initial_quantity": 1,
+        },
+    )
+    assert product.status_code == 201, product.text
+    order = client.post(
+        "/orders",
+        json={
+            "customer_id": customer_id,
+            "address_id": address_id,
+            "external_reference": reference,
+            "items": [{"product_id": product.json()["product_id"], "quantity": 1}],
+        },
+    )
+    assert order.status_code == 201, order.text
+    assert Decimal(str(order.json()["total_amount"])) == 0
+    order_id = order.json()["order_id"]
+    paid = client.post(
+        f"/orders/{order_id}/pay",
+        json={"provider": "test-provider", "provider_reference": reference},
+    )
+    assert paid.status_code == 200, paid.text
+    with psycopg.connect(connection_string()) as connection:
+        assert connection.execute(
+            "SELECT amount, status FROM payments WHERE order_id = %s", (order_id,)
+        ).fetchone() == (Decimal(0), "captured")
+    assert client.delete(f"/orders/{order_id}").status_code == 204
+
+
 def test_failed_multi_item_order_rolls_back_all_reservations(client: TestClient) -> None:
     customer_id, address_id = find_customer_and_address("customer.00002@example.test")
     valid_id, valid_stock, _, _ = find_product("DEMO-SKU-0060")
