@@ -1,3 +1,5 @@
+BEGIN;
+
 CREATE OR REPLACE VIEW v_order_details AS
 SELECT
     o.order_id,
@@ -28,23 +30,16 @@ SELECT
     c.first_name,
     c.last_name,
     c.email,
-    COUNT(o.order_id) FILTER (
-        WHERE o.status IN ('paid', 'shipped', 'delivered')
-    ) AS completed_order_count,
-    COALESCE(SUM(o.total_amount) FILTER (
-        WHERE o.status IN ('paid', 'shipped', 'delivered')
-    ), 0)::NUMERIC(14, 2) AS lifetime_sales,
-    ROUND(AVG(o.total_amount) FILTER (
-        WHERE o.status IN ('paid', 'shipped', 'delivered')
-    ), 2) AS average_completed_order,
-    MAX(o.order_date) FILTER (
-        WHERE o.status IN ('paid', 'shipped', 'delivered')
-    ) AS last_completed_order
+    COUNT(o.order_id) AS completed_order_count,
+    COALESCE(SUM(o.total_amount), 0)::NUMERIC(14, 2) AS lifetime_sales,
+    ROUND(AVG(o.total_amount), 2) AS average_completed_order,
+    MAX(o.order_date) AS last_completed_order
 FROM customers AS c
 LEFT JOIN orders AS o ON o.customer_id = c.customer_id
+    AND o.status IN ('paid', 'shipped', 'delivered')
 GROUP BY c.customer_id, c.first_name, c.last_name, c.email;
 
-CREATE MATERIALIZED VIEW mv_monthly_sales AS
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_monthly_sales AS
 WITH order_revenue AS (
     SELECT
         o.order_id,
@@ -74,11 +69,8 @@ SELECT
     (revenue - LAG(revenue) OVER (ORDER BY sales_month))::NUMERIC(16, 2) AS revenue_change
 FROM monthly;
 
-CREATE UNIQUE INDEX mv_monthly_sales_month_uq
-    ON mv_monthly_sales (sales_month);
-
-COMMENT ON MATERIALIZED VIEW mv_monthly_sales IS
-    'Monthly completed-order sales summary; refresh concurrently after ETL or on schedule.';
+DROP INDEX IF EXISTS mv_monthly_sales_month_uq;
+COMMENT ON MATERIALIZED VIEW mv_monthly_sales IS 'Monthly completed sales; refreshed on demand.';
 
 CREATE OR REPLACE PROCEDURE refresh_monthly_sales()
 LANGUAGE plpgsql
@@ -86,6 +78,8 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-    REFRESH MATERIALIZED VIEW CONCURRENTLY mv_monthly_sales;
+    REFRESH MATERIALIZED VIEW mv_monthly_sales;
 END;
 $$;
+
+COMMIT;
