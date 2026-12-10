@@ -1,8 +1,7 @@
--- Run after generate_scale.sql. Captures actual plans before and after the
--- indexes and leaves the optimized indexes in place for subsequent analysis.
 \timing on
 
 DROP INDEX IF EXISTS benchmark.benchmark_facts_date_customer_idx;
+DROP INDEX IF EXISTS benchmark.benchmark_facts_date_idx;
 DROP INDEX IF EXISTS benchmark.benchmark_facts_customer_date_idx;
 DROP INDEX IF EXISTS benchmark.benchmark_facts_category_status_idx;
 ANALYZE benchmark.order_facts;
@@ -38,15 +37,7 @@ WHERE status IN ('paid', 'shipped', 'delivered')
 GROUP BY category_id
 HAVING SUM(gross_amount) > 1000000;
 
-CREATE INDEX benchmark_facts_date_customer_idx
-    ON benchmark.order_facts (order_date, customer_id)
-    INCLUDE (gross_amount, status);
-CREATE INDEX benchmark_facts_customer_date_idx
-    ON benchmark.order_facts (customer_id, order_date DESC)
-    INCLUDE (gross_amount, status);
-CREATE INDEX benchmark_facts_category_status_idx
-    ON benchmark.order_facts (category_id, status)
-    INCLUDE (gross_amount, item_count, order_date);
+\ir ../sql/009_benchmark_schema.sql
 ANALYZE benchmark.order_facts;
 
 SELECT 'AFTER: monthly sales for a date range' AS measurement;
