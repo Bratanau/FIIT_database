@@ -1,6 +1,3 @@
--- Start this independent connection while session A is sleeping.
--- It waits for the inventory row lock. After A commits, the conditional
--- reservation observes zero stock and PostgreSQL rejects the whole operation.
 BEGIN;
 SELECT place_order(
     (SELECT customer_id FROM customers WHERE email = 'customer.00002@example.test'),
