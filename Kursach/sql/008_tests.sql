@@ -22,7 +22,6 @@ BEGIN
         RAISE EXCEPTION 'Seed fixtures required by database tests are missing';
     END IF;
 
-    -- Unique constraints reject duplicate business keys.
     BEGIN
         INSERT INTO customers (first_name, last_name, email, phone)
         VALUES ('Duplicate', 'Email', 'customer.00001@example.test', '+7-900-000-00-00');
@@ -31,7 +30,6 @@ BEGIN
         RAISE NOTICE 'OK: duplicate customer email rejected';
     END;
 
-    -- Check constraints and state-transition rules reject invalid changes.
     BEGIN
         UPDATE inventory SET available_quantity = -1 WHERE product_id = product_id_value;
         RAISE EXCEPTION 'Expected negative inventory check to fail';
@@ -68,8 +66,6 @@ BEGIN
         RAISE NOTICE 'OK: non-positive order quantity rejected';
     END;
 
-    -- Reserve the single-unit fixture and deliberately fail a second business
-    -- operation. The surrounding subtransaction must restore the first reserve.
     BEGIN
         UPDATE inventory SET available_quantity = 1 WHERE product_id = product_id_value;
         order_id_value := place_order(
@@ -102,7 +98,6 @@ BEGIN
         RAISE EXCEPTION 'Failed transaction did not roll back inventory changes';
     END IF;
 
-    -- The successful order is also rolled back with the test transaction.
     RAISE NOTICE 'OK: order creation, inventory and totals are transactionally consistent';
 END;
 $$;

@@ -1,5 +1,3 @@
--- Reproducible, idempotent sample dataset (1200 customers, 100 products,
--- 1600 orders and typically more than 3000 order lines).
 BEGIN;
 
 INSERT INTO categories (category_name, description) VALUES
